@@ -92,6 +92,7 @@ becomes the bottleneck.
 - Code outside `ctx.step` must be deterministic: no clock, randomness or network.
 - The mismatch check compares step names, not arguments.
 - The model adapter in the demo goes through the Claude Code CLI. There is no direct API adapter.
+- Developed and tested on Windows 11. Linux and macOS have not been tried yet.
 - It has not run in production. For that, look at [Temporal](https://temporal.io),
   [Restate](https://restate.dev) or [DBOS](https://www.dbos.dev), which solve the same problem far more broadly.
   I built this to work through the hard parts myself.
