@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>outlive demo</title><link rel="icon" href="data:,">
+<style>
+:root{--bg:#f3f4f1;--ink:#1b201e;--mut:#626b67;--line:#d3d7d2;--card:#fff;--ok:#1c7a52;--bad:#b3372b;--wait:#96650a}
+@media(prefers-color-scheme:dark){:root{--bg:#141716;--ink:#e7eae7;--mut:#98a29d;--line:#303735;--card:#1c201f;--ok:#63c79a;--bad:#f0877b;--wait:#e0b050}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,"Segoe UI",sans-serif}
+main{max-width:1080px;margin:auto;padding:28px 20px 60px}h1{font-size:27px;margin:0 0 6px}h2{font-size:16px;margin:0 0 12px}
+p{margin:0 0 14px;max-width:68ch}.mut{color:var(--mut)}.grid{display:grid;grid-template-columns:3fr 2fr;gap:16px;align-items:start}.grid>*{min-width:0}.row>:first-child{min-width:0;overflow-wrap:anywhere}li>*{min-width:0;overflow-wrap:anywhere}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px 18px;margin-bottom:16px}
+button{font:inherit;padding:7px 14px;border-radius:7px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer}
+button:disabled{opacity:.45;cursor:default}button.main{background:var(--ink);color:var(--bg)}button.kill{border-color:var(--bad);color:var(--bad)}
+button:focus-visible{outline:3px solid var(--wait);outline-offset:2px}
+.row{display:flex;gap:10px;align-items:center;justify-content:space-between;padding:8px 0;border-top:1px solid var(--line)}.row:first-of-type{border-top:0}
+.done{color:var(--ok)}.failed,.dead{color:var(--bad)}.waiting,.uncertain,.needs_attention,.started,.running,.retry{color:var(--wait)}
+.ask{border:2px solid var(--wait)}.ask button{margin-right:8px}ol{list-style:none;margin:0;padding:0;font:14px/1.5 ui-monospace,Consolas,monospace;max-height:420px;overflow:auto}
+li{display:grid;grid-template-columns:62px 92px 1fr;gap:8px}li.hot{color:var(--bad)}.count{font-size:30px;font-variant-numeric:tabular-nums}
+.top{display:flex;gap:10px;margin:16px 0;flex-wrap:wrap}@media(max-width:760px){.grid{grid-template-columns:1fr}}
+</style></head><body><main>
+<h1>Kill the worker. The agent carries on.</h1>
+<p class="mut">A support agent refunds an order and emails the customer. Two worker processes share the work. Kill the busy one at any moment: after its 3-second lease runs out, the other one continues from the last recorded step.</p>
+<div class="top"><button class="main" data-post="/start" data-body='{"order":"A-1001"}'>Refund $249 (needs approval)</button><button data-post="/start" data-body='{"order":"A-1002"}'>Refund $19</button></div>
+<div id="ask" aria-live="polite"></div>
+<div class="grid"><div><section class="card"><h2>Journal <span id="status"></span></h2><div id="steps"></div></section>
+<section class="card"><h2>What happened</h2><ol id="events"></ol></section></div>
+<div><section class="card"><h2>Worker processes</h2><div id="workers"></div></section>
+<section class="card"><h2>Outside world</h2><div class="row"><span>Refunds made by the bank</span><b class="count" id="refunds">0</b></div><div class="row"><span>Emails sent to the customer</span><b class="count" id="emails">0</b></div>
+<p class="mut" style="margin-top:12px">Both should end at 1, however often you kill.</p></section></div></div>
+</main><script>
+const $=id=>document.getElementById(id),esc=s=>String(s??'').replace(/[&<>"]/g,c=>'&#'+c.charCodeAt()+';');
+const shown={};const put=(id,html)=>{if(shown[id]!==html){shown[id]=html;$(id).innerHTML=html}};
+const btn=(label,path,body,cls='')=>`<button class="${cls}" data-post="${path}" data-body="${esc(JSON.stringify(body))}">${label}</button>`;
+document.addEventListener('click',async e=>{const b=e.target.closest('[data-post]');if(!b)return;b.disabled=true;
+  await fetch(b.dataset.post,{method:'POST',headers:{'content-type':'application/json'},body:b.dataset.body});await tick();b.disabled=false});
+function show(step){const r=step.result;if(r?.reply)return r.reply.type==='tool'?`${r.reply.tool} ${JSON.stringify(r.reply.args)}`:r.reply.text;
+  if(step.kind==='approval')return r?`${r.approved?'approved':'declined'} by ${r.by}`:'';return r?JSON.stringify(r):step.error||''}
+async function tick(){const s=await(await fetch('/state')).json(),r=s.run;
+  put('workers',s.workers.map(w=>`<div class="row"><span>${w.id}<br><small class="${w.pid?'mut':'dead'}">${w.pid?`pid ${w.pid}${r?.lease_owner===w.id?', working':', idle'}`:'dead, restarts in a few seconds'}</small></span>${w.pid?btn('Kill','/kill',{worker:w.id},'kill'):''}</div>`).join(''));
+  put('status',r?`<span class="${r.status}">${r.status.replace('_',' ')}</span>`:'');
+  put('steps',s.steps.map(x=>`<div class="row"><span><b>${esc(x.name)}</b>${x.attempt>1?` <small class="mut">attempt ${x.attempt}</small>`:''}<br><small class="mut">${esc(show(x))}</small></span><span class="${x.status}">${x.status}</span></div>`).join('')||'<p class="mut">Start a refund to see its steps.</p>');
+  put('events',s.events.map(x=>`<li class="${/taken|attention|failed/.test(x.type)?'hot':''}"><span>${new Date(x.at).toLocaleTimeString([], {hour12:false})}</span><span>${esc(x.actor)}</span><span>${esc(x.type.replaceAll('_',' '))} ${esc(x.detail)}</span></li>`).join(''));
+  put('refunds',String(s.refunds.length));put('emails',String(s.emails.length));
+  const w=s.steps.find(x=>x.status==='waiting'&&x.kind==='approval'),u=s.steps.find(x=>x.status==='uncertain');
+  put('ask',w?`<section class="card ask"><h2>The agent asks for permission</h2><p>${esc(w.input.tool)}: order ${esc(w.input.args.order)}, $${(w.input.args.cents/100).toFixed(2)}</p>${btn('Approve','/decide',{run:r.id,seq:w.seq,approved:true},'main')}${btn('Decline','/decide',{run:r.id,seq:w.seq,approved:false})}</section>`
+  :u?`<section class="card ask"><h2>Was the email sent?</h2><p>The worker died while sending it, and the mail server cannot deduplicate. The engine does not guess. The mail server's log shows <b>${s.emails.length?'one sent email':'nothing sent'}</b> for this run.</p>${btn('It was sent, continue','/resolve',{run:r.id,seq:u.seq,happened:true},s.emails.length?'main':'')}${btn('It was not, send it','/resolve',{run:r.id,seq:u.seq,happened:false},s.emails.length?'':'main')}</section>`:'')}
+(async function loop(){try{await tick()}catch{}setTimeout(loop,400)})();
+</script></body></html>
